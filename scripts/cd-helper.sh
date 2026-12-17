@@ -43,6 +43,25 @@ start_tunnel() {
   return 1
 }
 
+diag_tunnels() {
+  # Diagnostic: report whether each quick tunnel actually registered with Cloudflare's edge.
+  echo "::group::Tunnel diagnostics"
+  /tmp/cloudflared --version || true
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    for _ in $(seq 1 30); do
+      grep -q 'Registered tunnel connection' "$f" && break
+      sleep 1
+    done
+    url=$(grep -o 'https://[-a-zA-Z0-9]*\.trycloudflare\.com' "$f" | grep -v 'api\.trycloudflare\.com' | head -n 1 || true)
+    if grep -q 'Registered tunnel connection' "$f"; then reg="REGISTERED"; else reg="NOT REGISTERED"; fi
+    code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$url" 2>/dev/null || echo "curl-failed")
+    echo "=== $f : $reg : $url : HTTP $code"
+    tail -n 25 "$f" || true
+  done
+  echo "::endgroup::"
+}
+
 cmd="${1:-}"
 case "$cmd" in
   docker-login)
@@ -154,6 +173,7 @@ case "$cmd" in
         fi
       done
     fi
+    diag_tunnels /tmp/t_docker.log /tmp/t_portainer.log /tmp/t_k8s.log /tmp/t_dash.log
     ;;
 
   terminal-up)
@@ -181,6 +201,7 @@ EOF
       echo "⚠️ Failed to obtain Cloudflare Tunnel URL for Web Terminal:"
       tail -n 10 /tmp/t_term.log || true
     fi
+    diag_tunnels /tmp/t_term.log
     ;;
 
   summary)
